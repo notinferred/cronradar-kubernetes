@@ -36,9 +36,9 @@ type Monitor struct {
 	Metadata    map[string]string `json:"metadata,omitempty"`
 }
 
-// SyncRequest is one registry sync. SyncID, Part and Parts split one reconcile across
-// requests; CronRadar pauses removed monitors only once every part of the sync has arrived.
-// They are omitted for a single request.
+// SyncRequest is one registry sync. With Mode "reconcile-part", SyncID, Part and Parts split
+// one reconcile across requests; CronRadar pauses removed monitors only once every part of the
+// sync has arrived. They are omitted for a single request.
 type SyncRequest struct {
 	Source   string    `json:"source"`
 	Version  string    `json:"version,omitempty"`

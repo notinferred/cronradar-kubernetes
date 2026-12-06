@@ -291,6 +291,9 @@ func (c *Controller) syncRegistry(ctx context.Context, force bool) {
 			Monitors: append([]cronradar.Monitor{}, batch...),
 		}
 		if parts > 1 {
+			// A server without multi-part support upserts this mode instead of reading the
+			// part as the whole registry.
+			request.Mode = "reconcile-part"
 			request.SyncID, request.Part, request.Parts = syncID, part, parts
 		}
 		response, err := c.api.Sync(ctx, request)

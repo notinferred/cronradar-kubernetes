@@ -248,7 +248,7 @@ func TestRegistryAboveOneRequestIsReconciledInParts(t *testing.T) {
 	}
 	keys := map[string]bool{}
 	for index, request := range syncs {
-		if request.Mode != "reconcile" || request.SyncID == "" || request.SyncID != syncs[0].SyncID ||
+		if request.Mode != "reconcile-part" || request.SyncID == "" || request.SyncID != syncs[0].SyncID ||
 			request.Part != index+1 || request.Parts != 3 {
 			t.Fatalf("part %d = mode %q syncId %q part %d of %d", index+1, request.Mode, request.SyncID, request.Part, request.Parts)
 		}
