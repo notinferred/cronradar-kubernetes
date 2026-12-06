@@ -186,7 +186,7 @@ Monitoring never touches your workloads. The controller has no write access, add
 - Reports are paced to one a second, with bursts of 10, to stay within the API's 60 requests a minute per key. The hourly limit is 1,000 requests, two per run, so an application can take about 500 runs an hour; split busier clusters across applications.
 - If CronRadar rejects one CronJob's schedule, the other CronJobs still sync, but CronRadar pauses nothing in that request until the schedule is fixed or skipped.
 - Events from while the controller was down are reported only if they happened in the last 10 minutes; older ones would record a stale run as current. CronRadar's missed-run detection covers the gap.
-- More than 1,000 CronJobs are synced in batches without reconciliation, so deleted CronJobs are not paused; the controller logs this.
+- More than 1,000 CronJobs are reconciled in parts of 1,000 that share a sync id; CronRadar pauses deleted CronJobs only once every part has arrived, so a failed part pauses nothing until the next sync. Parts are paced with the run reports. More than 100,000 CronJobs are not synced; the controller logs this.
 - A missing API key or an interval under 1 minute stops the controller at start with a message.
 
 ## Troubleshooting

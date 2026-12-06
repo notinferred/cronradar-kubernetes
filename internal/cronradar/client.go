@@ -21,8 +21,10 @@ const (
 	RequestTimeout = 5 * time.Second
 	// MaxSyncMonitors is the most monitors one sync request may carry.
 	MaxSyncMonitors = 1000
-	maxFailMessage  = 1000
-	maxErrorBody    = 2048
+	// MaxSyncParts is the most parts one reconcile may be split into.
+	MaxSyncParts   = 100
+	maxFailMessage = 1000
+	maxErrorBody   = 2048
 )
 
 // Monitor is one job declaration in a registry sync.
@@ -34,10 +36,16 @@ type Monitor struct {
 	Metadata    map[string]string `json:"metadata,omitempty"`
 }
 
+// SyncRequest is one registry sync. SyncID, Part and Parts split one reconcile across
+// requests; CronRadar pauses removed monitors only once every part of the sync has arrived.
+// They are omitted for a single request.
 type SyncRequest struct {
 	Source   string    `json:"source"`
 	Version  string    `json:"version,omitempty"`
 	Mode     string    `json:"mode"`
+	SyncID   string    `json:"syncId,omitempty"`
+	Part     int       `json:"part,omitempty"`
+	Parts    int       `json:"parts,omitempty"`
 	Monitors []Monitor `json:"monitors"`
 }
 

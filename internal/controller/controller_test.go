@@ -2,6 +2,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -25,12 +26,17 @@ type fakeAPI struct {
 	syncs     []cronradar.SyncRequest
 	reports   []cronradar.Event
 	failFirst int
+	failSyncs int
 }
 
 func (f *fakeAPI) Sync(_ context.Context, request cronradar.SyncRequest) (*cronradar.SyncResponse, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.syncs = append(f.syncs, request)
+	if f.failSyncs > 0 {
+		f.failSyncs--
+		return nil, &cronradar.HTTPError{Status: http.StatusTooManyRequests}
+	}
 	return &cronradar.SyncResponse{}, nil
 }
 
@@ -218,5 +224,64 @@ func TestNamespaceFilterAndRetry(t *testing.T) {
 	}
 	if reports[0].RunID != "uid-prod-run" || reports[0].Kind != "start" {
 		t.Fatalf("a transient failure is retried: %+v", reports)
+	}
+}
+
+func manyCronJobs(count int) []runtime.Object {
+	objects := make([]runtime.Object, 0, count)
+	for index := range count {
+		objects = append(objects, cronJob("prod", fmt.Sprintf("job-%05d", index), "0 2 * * *", nil))
+	}
+	return objects
+}
+
+func TestRegistryAboveOneRequestIsReconciledInParts(t *testing.T) {
+	api := &fakeAPI{}
+	startController(t, api, nil, manyCronJobs(2500)...)
+
+	eventually(t, func() bool { syncs, _ := api.snapshot(); return len(syncs) == 3 })
+	// Lets the controller finish starting; the CronJob add events must not resend an accepted registry.
+	time.Sleep(100 * time.Millisecond)
+	syncs, _ := api.snapshot()
+	if len(syncs) != 3 {
+		t.Fatalf("want one sync of 3 parts, got %d requests", len(syncs))
+	}
+	keys := map[string]bool{}
+	for index, request := range syncs {
+		if request.Mode != "reconcile" || request.SyncID == "" || request.SyncID != syncs[0].SyncID ||
+			request.Part != index+1 || request.Parts != 3 {
+			t.Fatalf("part %d = mode %q syncId %q part %d of %d", index+1, request.Mode, request.SyncID, request.Part, request.Parts)
+		}
+		for _, monitor := range request.Monitors {
+			keys[monitor.Key] = true
+		}
+	}
+	if len(syncs[0].Monitors) != 1000 || len(syncs[1].Monitors) != 1000 || len(syncs[2].Monitors) != 500 || len(keys) != 2500 {
+		t.Fatalf("parts carried %d, %d and %d monitors, %d distinct", len(syncs[0].Monitors), len(syncs[1].Monitors), len(syncs[2].Monitors), len(keys))
+	}
+}
+
+func TestRegistryUpToOneRequestSendsNoPartFields(t *testing.T) {
+	api := &fakeAPI{}
+	startController(t, api, nil, manyCronJobs(1000)...)
+
+	eventually(t, func() bool { syncs, _ := api.snapshot(); return len(syncs) == 1 })
+	time.Sleep(100 * time.Millisecond)
+	syncs, _ := api.snapshot()
+	if len(syncs) != 1 || syncs[0].SyncID != "" || syncs[0].Part != 0 || syncs[0].Parts != 0 || len(syncs[0].Monitors) != 1000 {
+		t.Fatalf("syncs = %d, first syncId %q part %d of %d", len(syncs), syncs[0].SyncID, syncs[0].Part, syncs[0].Parts)
+	}
+}
+
+func TestFailedPartStopsTheSyncAndTheRetryStartsANewOne(t *testing.T) {
+	api := &fakeAPI{failSyncs: 1}
+	startController(t, api, nil, manyCronJobs(2500)...)
+
+	// The CronJob add events that follow the failed start trigger the retry.
+	eventually(t, func() bool { syncs, _ := api.snapshot(); return len(syncs) == 4 })
+	time.Sleep(100 * time.Millisecond)
+	syncs, _ := api.snapshot()
+	if len(syncs) != 4 || syncs[0].Part != 1 || syncs[1].Part != 1 || syncs[1].SyncID == syncs[0].SyncID {
+		t.Fatalf("want one failed part, then a new sync of 3 parts; got %d requests, parts %d then %d", len(syncs), syncs[0].Part, syncs[1].Part)
 	}
 }

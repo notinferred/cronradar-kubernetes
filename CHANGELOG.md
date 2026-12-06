@@ -4,6 +4,10 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Changed
+
+- More than 1,000 CronJobs are reconciled in parts (`syncId`, `part`, `parts`) instead of upsert batches, so deleted CronJobs are paused again at that size. Requires a CronRadar server that accepts multi-part reconcile.
+
 ## [0.1.0] - 2026-11-17
 
 ### Added
