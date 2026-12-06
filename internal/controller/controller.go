@@ -4,6 +4,8 @@ package controller
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"reflect"
@@ -258,33 +260,50 @@ func (c *Controller) syncRegistry(ctx context.Context, force bool) {
 		c.log.Warn("no CronJobs to monitor; this sync pauses any monitors previously synced from this source", "namespaces", c.scope(), "source", c.config.Source)
 	}
 
-	mode := "reconcile"
-	batches := [][]cronradar.Monitor{registry.monitors}
-	if len(registry.monitors) > cronradar.MaxSyncMonitors {
-		mode = "upsert"
-		batches = nil
-		for start := 0; start < len(registry.monitors); start += cronradar.MaxSyncMonitors {
-			end := min(start+cronradar.MaxSyncMonitors, len(registry.monitors))
-			batches = append(batches, registry.monitors[start:end])
-		}
-		c.log.Warn("more CronJobs than one sync request can carry; registering them in batches, so monitors of deleted CronJobs are not paused", "cronJobs", len(registry.monitors), "limit", cronradar.MaxSyncMonitors)
+	parts := max(1, (len(registry.monitors)+cronradar.MaxSyncMonitors-1)/cronradar.MaxSyncMonitors)
+	if parts > cronradar.MaxSyncParts {
+		c.log.Error("more CronJobs than one reconcile can carry; nothing was synced, split the cluster across applications",
+			"cronJobs", len(registry.monitors), "limit", cronradar.MaxSyncParts*cronradar.MaxSyncMonitors)
+		return
+	}
+	syncID := ""
+	if parts > 1 {
+		syncID = newSyncID()
 	}
 
+	// A reconcile in parts pauses nothing until every part arrives, so a failed part stops the
+	// rest and leaves every monitor as it was until the next sync.
 	accepted := true
-	for _, batch := range batches {
-		response, err := c.api.Sync(ctx, cronradar.SyncRequest{
+	for part := 1; part <= parts; part++ {
+		start := (part - 1) * cronradar.MaxSyncMonitors
+		batch := registry.monitors[start:min(start+cronradar.MaxSyncMonitors, len(registry.monitors))]
+		if parts > 1 {
+			// Parts share the per-key request limit with run reports.
+			if err := c.limiter.Wait(ctx); err != nil {
+				accepted = false
+				break
+			}
+		}
+		request := cronradar.SyncRequest{
 			Source:   c.config.Source,
 			Version:  c.config.Version,
-			Mode:     mode,
+			Mode:     "reconcile",
 			Monitors: append([]cronradar.Monitor{}, batch...),
-		})
+		}
+		if parts > 1 {
+			// A server without multi-part support upserts this mode instead of reading the
+			// part as the whole registry.
+			request.Mode = "reconcile-part"
+			request.SyncID, request.Part, request.Parts = syncID, part, parts
+		}
+		response, err := c.api.Sync(ctx, request)
 		if err != nil {
 			accepted = false
-			c.log.Error("registry sync failed; it is retried on the next change or interval", "error", err)
-			continue
+			c.log.Error("registry sync failed; it is retried on the next change or interval", "part", part, "parts", parts, "error", err)
+			break
 		}
 		summary := response.Summary
-		c.log.Info("registry synced", "mode", mode, "monitors", len(batch), "created", summary.Created,
+		c.log.Info("registry synced", "part", part, "parts", parts, "monitors", len(batch), "created", summary.Created,
 			"updated", summary.Updated, "unchanged", summary.Unchanged, "paused", summary.Removed, "errors", summary.Errors)
 		for index, rejection := range response.Errors {
 			if index == maxLoggedErrors {
@@ -293,8 +312,8 @@ func (c *Controller) syncRegistry(ctx context.Context, force bool) {
 			}
 			c.log.Error("monitor not synced", "key", rejection.Key, "reason", rejection.Error)
 		}
-		if len(response.Errors) > 0 && mode == "reconcile" {
-			c.log.Warn("CronRadar skipped removals because a monitor was rejected; monitors of deleted CronJobs stay active until it is fixed or skipped")
+		if len(response.Errors) > 0 {
+			c.log.Warn("CronRadar skips removals for this sync because a monitor was rejected; monitors of deleted CronJobs stay active until it is fixed or skipped")
 		}
 	}
 	if accepted {
@@ -497,4 +516,11 @@ func (c *Controller) sendNext(ctx context.Context) bool {
 	c.events.Forget(event)
 	c.log.Error("report dropped", "event", event.Kind, "key", event.MonitorKey, "run", event.RunID, "error", err)
 	return true
+}
+
+// newSyncID names one reconcile sent in parts; every sync gets a new one.
+func newSyncID() string {
+	id := make([]byte, 16)
+	_, _ = rand.Read(id)
+	return hex.EncodeToString(id)
 }
