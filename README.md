@@ -224,7 +224,7 @@ kubectl auth can-i list pods --namespace prod \
 1. **Authentication and discovery.** Ask CronRadar what it holds, using Basic authentication so the key stays out of URLs:
 
    ```sh
-   curl --fail-with-body --silent --show-error --user "$CRONRADAR_API_KEY:" \
+   printf 'user = "%s:"\n' "$CRONRADAR_API_KEY" | curl --fail-with-body --silent --show-error --max-time 5 -K - \
      "https://cron.life/api/v1/sync/status"
    ```
 
