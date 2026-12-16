@@ -1,5 +1,5 @@
 # Rendered from charts/cronradar-kubernetes with default values; watches every namespace.
-# Create the API key Secret first (README, "Install with kubectl").
+# Create the API key Secret first (README, "Setup").
 apiVersion: v1
 kind: Namespace
 metadata:
@@ -13,7 +13,7 @@ metadata:
   labels:
     app.kubernetes.io/name: cronradar-kubernetes
     app.kubernetes.io/instance: cronradar-kubernetes
-    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/version: "0.1.1"
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -22,7 +22,7 @@ metadata:
   labels:
     app.kubernetes.io/name: cronradar-kubernetes
     app.kubernetes.io/instance: cronradar-kubernetes
-    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/version: "0.1.1"
 rules:
   - apiGroups: ["batch"]
     resources: ["cronjobs", "jobs"]
@@ -38,7 +38,7 @@ metadata:
   labels:
     app.kubernetes.io/name: cronradar-kubernetes
     app.kubernetes.io/instance: cronradar-kubernetes
-    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/version: "0.1.1"
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
@@ -56,7 +56,7 @@ metadata:
   labels:
     app.kubernetes.io/name: cronradar-kubernetes
     app.kubernetes.io/instance: cronradar-kubernetes
-    app.kubernetes.io/version: "0.1.0"
+    app.kubernetes.io/version: "0.1.1"
 spec:
   # One replica: a second would report every run twice.
   replicas: 1
@@ -81,7 +81,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: cronradar-kubernetes
-          image: ghcr.io/notinferred/cronradar-kubernetes:0.1.0
+          image: ghcr.io/notinferred/cronradar-kubernetes:0.1.1
           imagePullPolicy: IfNotPresent
           env:
             - name: CRONRADAR_API_KEY

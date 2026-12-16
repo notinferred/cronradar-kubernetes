@@ -4,9 +4,13 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-16
+
 ### Changed
 
-- More than 1,000 CronJobs are reconciled in parts (`mode: "reconcile-part"` with `syncId`, `part`, `parts`; a server without multi-part support upserts them) instead of upsert batches, so deleted CronJobs are paused again at that size. Requires a CronRadar server that accepts multi-part reconcile.
+- Clusters with more than 1,000 CronJobs now reconcile in parts. CronRadar pauses removed jobs after receiving the complete registry.
+- The Helm quickstart uses the public multi-architecture controller image. The guide includes a separate path for private registries.
+- Build with Go 1.27.5 and golang.org/x/net v0.64.0.
 
 ## [0.1.0] - 2026-11-17
 
