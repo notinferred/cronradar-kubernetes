@@ -2,10 +2,11 @@ apiVersion: v2
 name: cronradar-kubernetes
 description: Monitor every Kubernetes CronJob with CronRadar, with no per-job setup.
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
+version: 0.1.1
+appVersion: "0.1.1"
 kubeVersion: ">=1.21.0-0"
 home: https://cronradar.com
+icon: https://cronradar.com/logo.svg
 sources:
   - https://github.com/notinferred/cronradar-kubernetes
 keywords:

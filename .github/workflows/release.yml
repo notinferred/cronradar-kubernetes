@@ -60,6 +60,16 @@ jobs:
           provenance: mode=max
           sbom: true
 
+      - name: Verify both public images without registry credentials
+        run: |
+          export DOCKER_CONFIG="$(mktemp -d)"
+          for platform in linux/amd64 linux/arm64; do
+            docker pull --platform "$platform" "$IMAGE:$VERSION"
+            actual=$(docker run --rm --network none --pull never --platform "$platform" "$IMAGE:$VERSION" -version)
+            echo "$platform reported $actual"
+            test "$actual" = "$VERSION"
+          done
+
       - name: Package and push the chart
         run: |
           helm package charts/cronradar-kubernetes --destination dist
