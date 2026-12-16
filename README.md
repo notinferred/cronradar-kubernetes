@@ -6,50 +6,45 @@ The controller watches `batch/v1` CronJobs and Jobs with read-only access. It de
 
 ## Install
 
-With Helm 3.8 or later:
+Use one controller per cluster. You need Kubernetes 1.21 or later, kubectl, Helm 3.8 or later, Docker Buildx and a registry your cluster can pull from. The controller needs outbound HTTPS to `https://cron.life`. Kubernetes supports `spec.timeZone` from 1.27.
+
+The [Helm chart](https://github.com/notinferred/cronradar-kubernetes/releases/download/v0.1.0/cronradar-kubernetes-0.1.0.tgz) is public. Pulling the default image from GHCR requires access. To use your own registry, set `CRONRADAR_IMAGE_REPOSITORY` to a repository you can push to, such as `registry.example.org/ops/cronradar-kubernetes`. Omit the tag. Build and push the released controller once.
 
 ```sh
-helm install cronradar-kubernetes oci://ghcr.io/notinferred/charts/cronradar-kubernetes \
-  --version 0.1.0 --namespace cronradar --create-namespace
+docker buildx build --platform linux/amd64,linux/arm64 \
+  --tag "${CRONRADAR_IMAGE_REPOSITORY:?Set the image repository}:0.1.0" \
+  --push 'https://github.com/notinferred/cronradar-kubernetes.git#v0.1.0'
 ```
-
-Or with kubectl:
-
-```sh
-kubectl apply -f https://github.com/notinferred/cronradar-kubernetes/releases/download/v0.1.0/cronradar-kubernetes.yaml
-```
-
-Both install the same thing: a one-replica Deployment in the `cronradar` namespace, its ServiceAccount and the RBAC below. The pod starts once the API key Secret from **Setup** exists.
 
 ## Setup
 
-You need:
-
-- Kubernetes 1.21 or later (`batch/v1` CronJobs). `spec.timeZone` needs 1.27.
-- A CronRadar account and an application for this cluster. Copy its API key (it starts with `ck_app_`) from the application's settings. Use a separate CronRadar application and API key for production, staging, and development, and for each cluster.
-- Outbound HTTPS from the controller pod to `https://cron.life`.
-
-The API key is the only required configuration. Store it in a Secret named `cronradar-api-key` in the `cronradar` namespace, reading it from an environment variable so it never enters shell history:
+Create a separate CronRadar application and API key for production, staging, and development. Use a separate application for each cluster. Load the application's key into `CRONRADAR_API_KEY` from your secret manager. Confirm the current kubectl context before creating the namespace and Secret.
 
 ```sh
-kubectl create namespace cronradar
-kubectl create secret generic cronradar-api-key --namespace cronradar \
-  --from-literal=api-key="$CRONRADAR_API_KEY"
+kubectl create namespace cronradar --dry-run=client -o yaml | kubectl apply -f -
+test -n "$CRONRADAR_API_KEY" && printf '%s' "$CRONRADAR_API_KEY" | \
+  kubectl create secret generic cronradar-api-key --namespace cronradar --from-file=api-key=/dev/stdin
 ```
 
-To use another Secret, set `apiKey.existingSecret` and `apiKey.key` in the chart values. The chart never creates the Secret, so the key stays out of Helm values and release history.
+Skip Secret creation if it already exists. To use a different Secret, set `apiKey.existingSecret` and `apiKey.key`. The key stays out of Helm values and release history.
 
 ## Quickstart
 
-With the Secret created, install and check that the registry synced:
+Install the controller. By default it watches all namespaces. To narrow access, add `--set 'namespaces={prod,billing}'` to the command and choose the namespaces you need. If the cluster requires a pull secret, add `--set-string 'imagePullSecrets[0].name=your-pull-secret'`.
 
 ```sh
-helm install cronradar-kubernetes oci://ghcr.io/notinferred/charts/cronradar-kubernetes \
-  --version 0.1.0 --namespace cronradar
-kubectl logs --namespace cronradar deployment/cronradar-kubernetes | grep "registry synced"
+helm upgrade --install cronradar-kubernetes https://github.com/notinferred/cronradar-kubernetes/releases/download/v0.1.0/cronradar-kubernetes-0.1.0.tgz \
+  --namespace cronradar --set-string image.repository="${CRONRADAR_IMAGE_REPOSITORY:?Set the image repository}" \
+  --set-string image.tag=0.1.0 --wait
 ```
 
-Every CronJob in the cluster now appears in your CronRadar application as `<namespace>-<name>`, with its schedule, and each run reports its result.
+Check the first sync.
+
+```sh
+kubectl logs --namespace cronradar deployment/cronradar-kubernetes | grep 'registry synced'
+```
+
+Open the cluster's application in CronRadar. Each active CronJob appears as `<namespace>-<name>` with its schedule. Check the first real run under that monitor.
 
 ## Annotations
 
@@ -168,8 +163,9 @@ Helm values:
 `nodeSelector`, `tolerations`, `affinity`, `priorityClassName`, `imagePullSecrets`, `podAnnotations` and `podLabels` are passed through. Watch two namespaces only:
 
 ```sh
-helm upgrade --install cronradar-kubernetes oci://ghcr.io/notinferred/charts/cronradar-kubernetes \
-  --version 0.1.0 --namespace cronradar --set 'namespaces={prod,billing}'
+helm upgrade --install cronradar-kubernetes https://github.com/notinferred/cronradar-kubernetes/releases/download/v0.1.0/cronradar-kubernetes-0.1.0.tgz \
+  --namespace cronradar --set-string image.repository="${CRONRADAR_IMAGE_REPOSITORY:?Set the image repository}" \
+  --set-string image.tag=0.1.0 --wait --set 'namespaces={prod,billing}'
 ```
 
 Several clusters can share one application only if each sets its own `source`, for example `--set source=kubernetes-eu-1`; otherwise each cluster's sync pauses the other's monitors. A separate application per cluster is simpler.
@@ -186,7 +182,7 @@ Monitoring never touches your workloads. The controller has no write access, add
 - Reports are paced to one a second, with bursts of 10, to stay within the API's 60 requests a minute per key. The hourly limit is 1,000 requests, two per run, so an application can take about 500 runs an hour; split busier clusters across applications.
 - If CronRadar rejects one CronJob's schedule, the other CronJobs still sync, but CronRadar pauses nothing in that request until the schedule is fixed or skipped.
 - Events from while the controller was down are reported only if they happened in the last 10 minutes; older ones would record a stale run as current. CronRadar's missed-run detection covers the gap.
-- More than 1,000 CronJobs are reconciled in parts of 1,000 that share a sync id, sent with `"mode": "reconcile-part"` so that a CronRadar server without multi-part support upserts them instead of pausing the CronJobs in other parts; CronRadar pauses deleted CronJobs only once every part has arrived, so a failed part pauses nothing until the next sync. Parts are paced with the run reports. More than 100,000 CronJobs are not synced; the controller logs this.
+- Version 0.1.0 syncs more than 1,000 CronJobs in batches without pausing deleted CronJobs. Check the controller log and pause removed monitors manually in large clusters.
 - A missing API key or an interval under 1 minute stops the controller at start with a message.
 
 ## Troubleshooting
@@ -285,5 +281,5 @@ Renaming a CronJob or moving it to another namespace changes its key: the old mo
 - Ingestion API contract: [docs.cronradar.com/openapi.json](https://docs.cronradar.com/openapi.json)
 - Cron schedule syntax: [docs.cronradar.com/schedules](https://docs.cronradar.com/schedules)
 - Source and issues: [github.com/notinferred/cronradar-kubernetes](https://github.com/notinferred/cronradar-kubernetes)
-- Image: `ghcr.io/notinferred/cronradar-kubernetes`; chart: `oci://ghcr.io/notinferred/charts/cronradar-kubernetes`
+- [Helm chart and manifests for v0.1.0](https://github.com/notinferred/cronradar-kubernetes/releases/tag/v0.1.0)
 - License: [MIT](LICENSE)
