@@ -12,7 +12,7 @@ If your cluster only pulls from an internal registry, see [Use a private registr
 
 ## Setup
 
-Create a separate CronRadar application and API key for each cluster so that staging and production report independently. Load the application's key into `CRONRADAR_API_KEY` from your secret manager. Confirm the current kubectl context before creating the namespace and Secret.
+Create a separate CronRadar application and API key for production, staging, and development. Give each cluster its own application so one cluster's sync cannot pause another cluster's monitors. Load the application's key into `CRONRADAR_API_KEY` from your secret manager. Confirm the current kubectl context before creating the namespace and Secret.
 
 ```sh
 kubectl create namespace cronradar --dry-run=client -o yaml | kubectl apply -f -
@@ -38,6 +38,15 @@ kubectl logs --namespace cronradar deployment/cronradar-kubernetes | grep 'regis
 ```
 
 Open the cluster's application in CronRadar. Each active CronJob appears as `<namespace>-<name>` with its schedule. Check the first real run under that monitor.
+
+### Install with kubectl
+
+For a cluster without Helm, create the same Secret from **Setup** and apply this manifest once. It watches all namespaces. Choose one installation method per cluster to avoid duplicate reports.
+
+```sh
+kubectl apply -f https://github.com/notinferred/cronradar-kubernetes/releases/download/v0.1.1/cronradar-kubernetes.yaml
+kubectl rollout status deployment/cronradar-kubernetes --namespace cronradar
+```
 
 ## Annotations
 
